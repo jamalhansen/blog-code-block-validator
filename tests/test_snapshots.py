@@ -38,6 +38,18 @@ class TestFingerprints:
         SQLValidator().execute("-- plan\nEXPLAIN ANALYZE SELECT * FROM t", ctx)
         assert ctx.last_result is None
 
+    def test_explain_after_another_statement_is_never_fingerprinted(self):
+        ctx = make_context()
+        ctx.conn.execute("CREATE TABLE t AS SELECT 1 AS id")
+        SQLValidator().execute("CREATE INDEX i ON t(id);\nEXPLAIN ANALYZE SELECT * FROM t;\n-- note", ctx)
+        assert ctx.last_result is None
+
+    def test_fingerprint_is_of_the_last_statement(self):
+        ctx = make_context()
+        ctx.conn.execute("CREATE TABLE t AS SELECT 1 AS id")
+        SQLValidator().execute("SELECT * FROM t WHERE id = 0; DROP TABLE t; --'", ctx)
+        assert ctx.last_result["columns"] == ["Success"]
+
     def test_python_stdout_fingerprint(self):
         ctx = make_context()
         PythonValidator().execute("print('hello')", ctx)

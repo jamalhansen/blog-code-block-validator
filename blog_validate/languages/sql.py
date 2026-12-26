@@ -1,5 +1,4 @@
 import hashlib
-import re
 
 import duckdb
 from blog_validate.languages.base import ExecutionContext, ValidationError, Validator
@@ -43,9 +42,16 @@ class SQLValidator(Validator):
     def execute(self, code: str, context: ExecutionContext) -> None:
         try:
             context.last_result = None
-            cursor = context.conn.execute(code)
+            # One statement at a time: what DuckDB reports for a block of several statements
+            # run together changed between versions (2.0 describes an earlier SELECT, not the last statement).
+            statements = context.conn.extract_statements(code)
+            if not statements:
+                context.conn.execute(code)
+                return
+            for statement in statements:
+                cursor = context.conn.execute(statement)
             # EXPLAIN output carries timings and version-specific plans: never snapshot it.
-            if not re.match(r"\s*(--[^\n]*\n\s*)*EXPLAIN\b", code, re.I):
+            if statements[-1].type != duckdb.StatementType.EXPLAIN:
                 context.last_result = result_fingerprint(cursor)
         except Exception as e:
             raise ValidationError(
